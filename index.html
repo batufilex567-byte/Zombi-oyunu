@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Orman Kıyameti 3D - Mobil FPS</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #1a241a;
+            font-family: Arial, sans-serif;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #hud {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: #fff;
+            background: rgba(0, 0, 0, 0.55);
+            padding: 8px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+            pointer-events: none;
+            z-index: 5;
+        }
+        #msg {
+            position: absolute;
+            top: 16%;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #a5d6a7;
+            background: rgba(0, 0, 0, 0.65);
+            padding: 6px 14px;
+            border-radius: 6px;
+            font-size: 13px;
+            opacity: 0;
+            transition: opacity 0.25s;
+            pointer-events: none;
+            z-index: 6;
+        }
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 14px;
+            height: 14px;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 5;
+        }
+        #crosshair::before, #crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(255, 255, 255, 0.85);
+        }
+        #crosshair::before { top: 6px; left: 0; width: 14px; height: 2px; }
+        #crosshair::after { top: 0; left: 6px; width: 2px; height: 14px; }
+
+        #joystick-zone {
+            position: absolute;
+            bottom: 25px;
+            left: 25px;
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.12);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            z-index: 10;
+        }
+        #joystick-knob {
+            position: absolute;
+            top: 35px;
+            left: 35px;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background: rgba(76, 175, 80, 0.7);
+            pointer-events: none;
+        }
+        #look-zone {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 55%;
+            height: 100%;
+            z-index: 4;
+        }
+        .action-btn {
+            position: absolute;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.4);
+            color: white;
+            font-weight: bold;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            background: rgba(0, 0, 0, 0.45);
+        }
+        #btn-fire { bottom: 35px; right: 30px; width: 85px; height: 85px; background: rgba(211, 47, 47, 0.65); }
+        #btn-reload { bottom: 135px; right: 35px; width: 55px; height: 55px; }
+        #btn-weapon { bottom: 45px; right: 130px; width: 60px; height: 60px; font-size: 11px; }
+        #btn-sprint { bottom: 120px; right: 120px; width: 55px; height: 55px; font-size: 11px; }
+        #damage-flash {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 0, 0, 0.35);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.15s;
+            z-index: 6;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+<div id="hud">
+    <div><b>Can:</b> <span id="hp">100</span> | <b>Silah:</b> <span id="wName">AK-47</span></div>
+    <div><b>Mermi:</b> <span id="ammo">30/120</span> | <b>Zombi:</b> <span id="zCount">0</span></div>
+</div>
+
+<div id="msg"></div>
+<div id="crosshair"></div>
+<div id="damage-flash"></div>
+<div id="look-zone"></div>
+
+<div id="joystick-zone">
+    <div id="joystick-knob"></div>
+</div>
+
+<div class="action-btn" id="btn-fire">ATEŞ</div>
+<div class="action-btn" id="btn-reload">R</div>
+<div class="action-btn" id="btn-weapon">SİLAH</div>
+<div class="action-btn" id="btn-sprint">KOŞ</div>
+
+<script>
+// === WEB AUDIO SİLAH SESLERİ (Harici ses dosyası gerektirmez) ===
+let audioCtx = null;
+function playGunSound(type) {
+    if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+    }
+    if (!audioCtx) return;
+
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+
+    osc.type = type === 'ak' ? 'sawtooth' : 'square';
+    const startFreq = type === 'ak' ? 160 : 240;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + (type === 'ak' ? 0.12 : 0.09));
+
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValue

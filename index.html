@@ -64,6 +64,7 @@
         #btn-reload { bottom: 132px; right: 36px; width: 56px; height: 56px; }
         #btn-weapon { bottom: 42px; right: 128px; width: 62px; height: 62px; font-size: 11px; }
         #btn-sprint { bottom: 118px; right: 118px; width: 56px; height: 56px; font-size: 11px; }
+        #btn-flash { bottom: 196px; right: 38px; width: 52px; height: 52px; font-size: 10px; }
         #damage-flash {
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             background: radial-gradient(circle, transparent 40%, rgba(220, 20, 20, 0.6) 100%);
@@ -77,6 +78,7 @@
 <div id="hud">
     <div><b>Can:</b> <span id="hp">100</span> | <b>Silah:</b> <span id="wName">AK-47</span></div>
     <div><b>Mermi:</b> <span id="ammo">30/120</span> | <b>Zombi:</b> <span id="zCount">0</span></div>
+    <div><b>Vakit:</b> <span id="timeLabel">Gündüz</span> | <b>Fener:</b> <span id="flashLabel">Kapalı</span></div>
 </div>
 
 <div id="msg"></div>
@@ -89,10 +91,11 @@
 <div class="action-btn" id="btn-reload">R</div>
 <div class="action-btn" id="btn-weapon">SİLAH</div>
 <div class="action-btn" id="btn-sprint">KOŞ</div>
+<div class="action-btn" id="btn-flash">FENER</div>
 
 <script>
 window.addEventListener('DOMContentLoaded', () => {
-    // === PROSEDÜREL DOKULAR (Gerçekçi yüzeyler, harici resim gerekmez) ===
+    // === PROSEDÜREL DOKULAR ===
     function makeNoiseTexture(baseHex, grainColor, size = 128, repeat = 1) {
         const c = document.createElement('canvas');
         c.width = size; c.height = size;
@@ -149,8 +152,11 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // === SAHNE, IŞIKLANDIRMA & GÖKYÜZÜ ===
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x8fa89b);
-    scene.fog = new THREE.FogExp2(0x8fa89b, 0.0085);
+    const skyDayColor = new THREE.Color(0x8fa89b);
+    const skyNightColor = new THREE.Color(0x0c141d);
+    const skyColorCurrent = skyDayColor.clone();
+    scene.background = skyColorCurrent;
+    scene.fog = new THREE.FogExp2(skyColorCurrent.getHex(), 0.0085);
 
     const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 200);
 
@@ -161,8 +167,8 @@ window.addEventListener('DOMContentLoaded', () => {
     renderer.domElement.style.top = '0'; renderer.domElement.style.left = '0'; renderer.domElement.style.zIndex = '1';
     document.body.appendChild(renderer.domElement);
 
-    // Gerçekçi yarımküre gökyüzü/yer ışığı + güneş ışığı
-    scene.add(new THREE.HemisphereLight(0xdfefff, 0x3b4d34, 0.9));
+    const hemiLight = new THREE.HemisphereLight(0xdfefff, 0x3b4d34, 0.9);
+    scene.add(hemiLight);
     const sun = new THREE.DirectionalLight(0xfff3d6, 0.95);
     sun.position.set(50, 80, 40);
     scene.add(sun);
@@ -183,10 +189,10 @@ window.addEventListener('DOMContentLoaded', () => {
     road.position.y = 0.02;
     scene.add(road);
 
-    // === OYUNCU VE DETAYLI SİLAHLAR ===
+    // === OYUNCU, FENER VE DETAYLI SİLAHLAR ===
     const player = {
         x: 0, z: 4, y: 1.7, radius: 0.5, yaw: 0, pitch: 0, hp: 100,
-        speed: 0.17, sprint: false, weapon: 'ak',
+        speed: 0.17, sprint: false, weapon: 'ak', flashlight: false,
         ammo: {
             ak: { mag: 30, maxMag: 30, res: 120, dmg: 35, rate: 115, recoil: 0.075 },
             pistol: { mag: 12, maxMag: 12, res: 60, dmg: 45, rate: 300, recoil: 0.05 }
@@ -196,6 +202,14 @@ window.addEventListener('DOMContentLoaded', () => {
 
     const gunGroup = new THREE.Group();
     camera.add(gunGroup);
+
+    // El feneri ışığı (kameraya bağlı)
+    const flashLight = new THREE.SpotLight(0xfff5d6, 0, 42, Math.PI / 5.5, 0.45, 1.2);
+    flashLight.position.set(0.18, -0.1, 0);
+    flashLight.target.position.set(0, -0.1, -12);
+    camera.add(flashLight);
+    camera.add(flashLight.target);
+
     scene.add(camera);
 
     const metalMat = new THREE.MeshStandardMaterial({ color: 0x26282a, metalness: 0.75, roughness: 0.35 });
@@ -262,36 +276,31 @@ window.addEventListener('DOMContentLoaded', () => {
         return { x: nx, z: nz };
     }
 
-    // === İÇİNE GİRİLEBİLİR BİNALAR (Hastane, Market, Ev) ===
+    // === İÇİNE GİRİLEBİLİR BİNALAR ===
     function createEnterableBuilding(x, z, w, d, h, wallMaterial, signColor, signText) {
         const g = new THREE.Group();
-        const t = 0.45; // duvar kalınlığı
+        const t = 0.45;
         const doorW = 3.2;
 
-        // Zemin
         const floor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.15, d), new THREE.MeshStandardMaterial({ color: 0x4f524f, roughness: 0.9 }));
         floor.position.set(0, 0.075, 0);
         g.add(floor);
 
-        // Arka duvar
         const back = new THREE.Mesh(new THREE.BoxGeometry(w, h, t), wallMaterial);
         back.position.set(0, h / 2, -d / 2);
         g.add(back);
         addWallCollider(x, z - d / 2, w, t);
 
-        // Sol duvar
         const left = new THREE.Mesh(new THREE.BoxGeometry(t, h, d), wallMaterial);
         left.position.set(-w / 2, h / 2, 0);
         g.add(left);
         addWallCollider(x - w / 2, z, t, d);
 
-        // Sağ duvar
         const right = new THREE.Mesh(new THREE.BoxGeometry(t, h, d), wallMaterial);
         right.position.set(w / 2, h / 2, 0);
         g.add(right);
         addWallCollider(x + w / 2, z, t, d);
 
-        // Ön duvar (ortası kapı boşluğu bırakılmış)
         const sideW = (w - doorW) / 2;
         const frontL = new THREE.Mesh(new THREE.BoxGeometry(sideW, h, t), wallMaterial);
         frontL.position.set(-w / 2 + sideW / 2, h / 2, d / 2);
@@ -303,17 +312,14 @@ window.addEventListener('DOMContentLoaded', () => {
         g.add(frontR);
         addWallCollider(x + w / 2 - sideW / 2, z + d / 2, sideW, t);
 
-        // Kapı üstü lentosu
         const header = new THREE.Mesh(new THREE.BoxGeometry(doorW, h - 3.2, t), wallMaterial);
         header.position.set(0, 3.2 + (h - 3.2) / 2, d / 2);
         g.add(header);
 
-        // Çatı
         const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.4, d + 0.8), new THREE.MeshStandardMaterial({ color: 0x3b3d3b, roughness: 0.9 }));
         roof.position.set(0, h + 0.2, 0);
         g.add(roof);
 
-        // Tabela
         const signCanvas = document.createElement('canvas');
         signCanvas.width = 256; signCanvas.height = 64;
         const sctx = signCanvas.getContext('2d');
@@ -331,7 +337,6 @@ window.addEventListener('DOMContentLoaded', () => {
         scene.add(g);
     }
 
-    // Hastane, Market ve Terkedilmiş Ev
     createEnterableBuilding(-18, -22, 16, 14, 6.2, new THREE.MeshStandardMaterial({ map: hospitalTex, roughness: 0.7 }), '#b71c1c', 'HASTANE');
     createEnterableBuilding(18, -20, 14, 12, 5.2, new THREE.MeshStandardMaterial({ map: marketTex, roughness: 0.8 }), '#1b5e20', 'MARKET');
     createEnterableBuilding(-20, 22, 12, 10, 4.6, new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.85 }), '#37474f', 'SIĞINAK');
@@ -351,17 +356,14 @@ window.addEventListener('DOMContentLoaded', () => {
         const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.52, 2.2), glass);
         windshield.position.set(0, 1.26, -0.2);
 
-        // Tekerlekler
         const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.28, 12);
         wheelGeo.rotateZ(Math.PI / 2);
-        const wheelCoords = [[-1.02, 0.36, 1.3], [1.02, 0.36, 1.3], [-1.02, 0.36, -1.3], [1.02, 0.36, -1.3]];
-        wheelCoords.forEach(c => {
+        [[-1.02, 0.36, 1.3], [1.02, 0.36, 1.3], [-1.02, 0.36, -1.3], [1.02, 0.36, -1.3]].forEach(c => {
             const w = new THREE.Mesh(wheelGeo, tireMat);
             w.position.set(c[0], c[1], c[2]);
             g.add(w);
         });
 
-        // Farlar
         const lightGeo = new THREE.BoxGeometry(0.4, 0.18, 0.08);
         const headMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
         const tailMat = new THREE.MeshBasicMaterial({ color: 0xc62828 });
@@ -403,13 +405,12 @@ window.addEventListener('DOMContentLoaded', () => {
     for (let i = 0; i < 160; i++) {
         const x = (Math.random() - 0.5) * 320;
         const z = (Math.random() - 0.5) * 320;
-        // Yolun ve binaların üstüne ağaç koyma
         if (Math.abs(x) < 12) continue;
         if (Math.hypot(x + 18, z + 22) < 14 || Math.hypot(x - 18, z + 20) < 13) continue;
         createTree(x, z);
     }
 
-    // === CAN & MERMİ KUTULARI (Bina içlerine ve etrafa) ===
+    // === CAN & MERMİ KUTULARI ===
     const pickups = [];
     function spawnPickup(x, z, type) {
         const color = type === 'med' ? 0xd32f2f : 0xfbc02d;
@@ -421,13 +422,51 @@ window.addEventListener('DOMContentLoaded', () => {
         scene.add(mesh);
         pickups.push({ mesh, x, z, type });
     }
-    spawnPickup(-18, -22, 'med');   // Hastane içi
+    spawnPickup(-18, -22, 'med');
     spawnPickup(-15, -24, 'med');
-    spawnPickup(18, -20, 'ammo');   // Market içi
+    spawnPickup(18, -20, 'ammo');
     spawnPickup(16, -22, 'ammo');
-    spawnPickup(-20, 22, 'ammo');   // Sığınak içi
+    spawnPickup(-20, 22, 'ammo');
     for (let i = 0; i < 20; i++) {
         spawnPickup((Math.random() - 0.5) * 200, (Math.random() - 0.5) * 200, i % 2 === 0 ? 'med' : 'ammo');
+    }
+
+    // === MUTASYONSUZ HAYVANLAR (Ormanda dolaşan geyikler) ===
+    const animals = [];
+    function createAnimalMesh() {
+        const g = new THREE.Group();
+        const fur = new THREE.MeshStandardMaterial({ color: 0x8f5d38, roughness: 0.9 });
+        const legMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.95 });
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.58, 1.35), fur);
+        body.position.y = 0.95;
+        const neck = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.55, 0.28), fur);
+        neck.position.set(0, 1.35, 0.52); neck.rotation.x = 0.25;
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.42), fur);
+        head.position.set(0, 1.65, 0.68);
+        const legGeo = new THREE.BoxGeometry(0.14, 0.72, 0.14);
+        const legs = [];
+        [[-0.18, 0.36, 0.48], [0.18, 0.36, 0.48], [-0.18, 0.36, -0.48], [0.18, 0.36, -0.48]].forEach(c => {
+            const l = new THREE.Mesh(legGeo, legMat);
+            l.position.set(c[0], c[1], c[2]);
+            g.add(l); legs.push(l);
+        });
+        g.add(body, neck, head);
+        return { group: g, legs };
+    }
+
+    function spawnAnimal(x, z) {
+        const a = createAnimalMesh();
+        a.group.position.set(x, 0, z);
+        scene.add(a.group);
+        animals.push({
+            mesh: a.group, legs: a.legs, x, z,
+            ang: Math.random() * Math.PI * 2, timer: 60 + Math.random() * 140, phase: Math.random() * 6
+        });
+    }
+    spawnAnimal(8, -10);
+    for (let i = 0; i < 10; i++) {
+        spawnAnimal((Math.random() - 0.5) * 180, (Math.random() - 0.5) * 180);
     }
 
     // === DAHA GERÇEKÇİ ZOMBİLER ===
@@ -528,6 +567,13 @@ window.addEventListener('DOMContentLoaded', () => {
         updateHUD();
     }
 
+    function toggleFlashlight() {
+        player.flashlight = !player.flashlight;
+        flashLight.intensity = player.flashlight ? 2.6 : 0;
+        document.getElementById('flashLabel').innerText = player.flashlight ? 'Açık' : 'Kapalı';
+        document.getElementById('btn-flash').style.background = player.flashlight ? 'rgba(251, 192, 45, 0.85)' : 'rgba(15, 20, 15, 0.55)';
+    }
+
     function updateHUD() {
         document.getElementById('hp').innerText = Math.max(0, player.hp);
         document.getElementById('wName').innerText = player.weapon === 'ak' ? 'AK-47' : 'Tabanca';
@@ -537,7 +583,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     updateHUD();
 
-    // === BAĞIMSIZ ÇOKLU DOKUNMA (MULTI-TOUCH) KONTROLLERİ ===
+    // === BAĞIMSIZ ÇOKLU DOKUNMA (MULTI-TOUCH) ===
     let joyTouchId = null, joyX = 0, joyY = 0;
     const joyZone = document.getElementById('joystick-zone');
     const joyKnob = document.getElementById('joystick-knob');
@@ -545,8 +591,7 @@ window.addEventListener('DOMContentLoaded', () => {
     joyZone.addEventListener('touchstart', e => {
         e.preventDefault();
         if (joyTouchId !== null) return;
-        const t = e.changedTouches[0];
-        joyTouchId = t.identifier;
+        joyTouchId = e.changedTouches[0].identifier;
     }, { passive: false });
 
     joyZone.addEventListener('touchmove', e => {
@@ -576,17 +621,14 @@ window.addEventListener('DOMContentLoaded', () => {
     joyZone.addEventListener('touchend', endJoy);
     joyZone.addEventListener('touchcancel', endJoy);
 
-    // Bağımsız Sağ Kamera Bakış Alanı
     let lookTouchId = null, lastTouchX = 0, lastTouchY = 0;
     const lookZone = document.getElementById('look-zone');
-
     lookZone.addEventListener('touchstart', e => {
         if (lookTouchId !== null) return;
         const t = e.changedTouches[0];
         lookTouchId = t.identifier;
         lastTouchX = t.clientX; lastTouchY = t.clientY;
     });
-
     lookZone.addEventListener('touchmove', e => {
         for (let t of e.changedTouches) {
             if (t.identifier === lookTouchId) {
@@ -598,7 +640,6 @@ window.addEventListener('DOMContentLoaded', () => {
             }
         }
     });
-
     function endLook(e) {
         for (let t of e.changedTouches) {
             if (t.identifier === lookTouchId) lookTouchId = null;
@@ -607,7 +648,6 @@ window.addEventListener('DOMContentLoaded', () => {
     lookZone.addEventListener('touchend', endLook);
     lookZone.addEventListener('touchcancel', endLook);
 
-    // Bağımsız Ateş Butonu
     let fireTouchId = null, firing = false;
     const btnFire = document.getElementById('btn-fire');
     btnFire.addEventListener('touchstart', e => {
@@ -625,16 +665,37 @@ window.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('btn-reload').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); reload(); }, { passive: false });
     document.getElementById('btn-weapon').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); switchWeapon(); }, { passive: false });
+    document.getElementById('btn-flash').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); toggleFlashlight(); }, { passive: false });
     document.getElementById('btn-sprint').addEventListener('touchstart', e => {
         e.preventDefault(); e.stopPropagation();
         player.sprint = !player.sprint;
         e.target.style.background = player.sprint ? 'rgba(76,175,80,0.85)' : 'rgba(15,20,15,0.55)';
     }, { passive: false });
 
+    // === GECE-GÜNDÜZ DÖNGÜSÜ DEĞİŞKENLERİ ===
+    let dayAngle = 0; // 0 = Gündüz, PI = Gece yarısı
+    let lastTimeLabel = '';
+
     // === OYUN DÖNGÜSÜ ===
     function animate() {
         requestAnimationFrame(animate);
 
+        // Gece-gündüz döngüsü
+        dayAngle += 0.00045;
+        const sunFactor = (Math.cos(dayAngle) + 1) / 2; // 1 = Gündüz, 0 = Gece
+        skyColorCurrent.copy(skyNightColor).lerp(skyDayColor, sunFactor);
+        scene.background = skyColorCurrent;
+        scene.fog.color.copy(skyColorCurrent);
+        hemiLight.intensity = 0.22 + sunFactor * 0.7;
+        sun.intensity = 0.1 + sunFactor * 0.85;
+        const isNight = sunFactor < 0.35;
+        const label = isNight ? 'Gece' : (sunFactor < 0.65 ? 'Alacakaranlık' : 'Gündüz');
+        if (label !== lastTimeLabel) {
+            lastTimeLabel = label;
+            document.getElementById('timeLabel').innerText = label;
+        }
+
+        // Hareket
         const spd = player.sprint ? player.speed * 1.6 : player.speed;
         if (Math.abs(joyX) > 0.05 || Math.abs(joyY) > 0.05) {
             const forward = -joyY;
@@ -670,18 +731,38 @@ window.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        // Zombiler ve yürüme animasyonu
+        // Hayvanlar (kendi halinde dolaşır)
+        for (let a of animals) {
+            a.timer--;
+            if (a.timer <= 0) {
+                a.ang = Math.random() * Math.PI * 2;
+                a.timer = 140 + Math.random() * 180;
+            }
+            const aSpd = 0.032;
+            const col = resolveCollision(a.x + Math.sin(a.ang) * aSpd, a.z + Math.cos(a.ang) * aSpd, 0.5);
+            a.x = col.x; a.z = col.z;
+            a.phase += aSpd * 3.0;
+            a.legs[0].rotation.x = Math.sin(a.phase) * 0.4;
+            a.legs[3].rotation.x = Math.sin(a.phase) * 0.4;
+            a.legs[1].rotation.x = -Math.sin(a.phase) * 0.4;
+            a.legs[2].rotation.x = -Math.sin(a.phase) * 0.4;
+            a.mesh.position.set(a.x, 0, a.z);
+            a.mesh.rotation.y = a.ang;
+        }
+
+        // Zombiler (gece daha hızlı ve fark etme mesafesi daha geniş)
+        const detectRange = isNight ? 18 : 12;
         for (let z of zombies) {
             const dx = player.x - z.x;
             const dz = player.z - z.z;
             const dist = Math.hypot(dx, dz);
 
-            if (dist < 12) z.state = 'chase';
+            if (dist < detectRange) z.state = 'chase';
 
             let movingSpeed = 0;
             if (z.state === 'chase') {
                 const ang = Math.atan2(dx, dz);
-                movingSpeed = 0.085;
+                movingSpeed = isNight ? 0.105 : 0.085;
                 const col = resolveCollision(z.x + Math.sin(ang) * movingSpeed, z.z + Math.cos(ang) * movingSpeed, 0.48);
                 z.x = col.x; z.z = col.z;
                 z.mesh.rotation.y = ang;
@@ -705,7 +786,6 @@ window.addEventListener('DOMContentLoaded', () => {
                 z.mesh.rotation.y = z.wanderAng;
             }
 
-            // Bacak sallama animasyonu
             z.phase += movingSpeed * 2.2;
             z.legL.rotation.x = Math.sin(z.phase) * 0.45;
             z.legR.rotation.x = -Math.sin(z.phase) * 0.45;

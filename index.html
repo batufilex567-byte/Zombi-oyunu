@@ -1,3 +1,4 @@
+O sayfayı yenileyip kodu tekrar gönderiyorum; kopyalama sorunu yaşamaman için tam halini eksiksiz ekliyorum.
 <!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -5,29 +6,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Orman Kıyameti 3D - Mobil FPS</title>
     <style>
-        body {
+        body, html {
             margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
             overflow: hidden;
             background-color: #1a241a;
             font-family: Arial, sans-serif;
             touch-action: none;
             user-select: none;
             -webkit-user-select: none;
-        }
-        #error-box {
-            display: none;
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            background: rgba(180, 0, 0, 0.9);
-            color: #fff;
-            padding: 18px 24px;
-            border-radius: 10px;
-            text-align: center;
-            z-index: 99;
-            max-width: 85%;
-            font-size: 14px;
         }
         #hud {
             position: absolute;
@@ -130,10 +119,9 @@
             z-index: 6;
         }
     </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
 <body>
-
-<div id="error-box"></div>
 
 <div id="hud">
     <div><b>Can:</b> <span id="hp">100</span> | <b>Silah:</b> <span id="wName">AK-47</span></div>
@@ -155,39 +143,7 @@
 <div class="action-btn" id="btn-sprint">KOŞ</div>
 
 <script>
-// Hata gösterme fonksiyonu
-function showError(text) {
-    const box = document.getElementById('error-box');
-    box.style.display = 'block';
-    box.innerHTML = '<b>3D Motoru Yüklenemedi</b><br><br>' + text;
-}
-
-// Three.js'i güvenli yükle (Birincil ve Yedek CDN)
-function loadScript(url, onSuccess, onError) {
-    const s = document.createElement('script');
-    s.src = url;
-    s.onload = onSuccess;
-    s.onerror = onError;
-    document.head.appendChild(s);
-}
-
-loadScript(
-    'https://unpkg.com/three@0.128.0/build/three.min.js',
-    startGame,
-    () => loadScript(
-        'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
-        startGame,
-        () => showError('Three.js kütüphanesi indirilemedi. İnternet bağlantını veya tarayıcı ayarlarını kontrol et.')
-    )
-);
-
-function startGame() {
-    if (typeof THREE === 'undefined') {
-        showError('THREE nesnesi bulunamadı.');
-        return;
-    }
-
-    // === WEB AUDIO SİLAH SESLERİ ===
+window.addEventListener('DOMContentLoaded', () => {
     let audioCtx = null;
     function playGunSound(type) {
         try {
@@ -219,36 +175,27 @@ function startGame() {
         el._t = setTimeout(() => { el.style.opacity = 0; }, 1400);
     }
 
-    // === RENDERER & SAHNE ===
-    let renderer;
-    try {
-        renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
-    } catch (e) {
-        showError('Tarayıcın WebGL (3D) desteklemiyor veya kapalı.');
-        return;
-    }
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x3a523e);
+    scene.fog = new THREE.FogExp2(0x3a523e, 0.011);
 
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 180);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.domElement.style.display = 'block';
     renderer.domElement.style.position = 'fixed';
     renderer.domElement.style.top = '0';
     renderer.domElement.style.left = '0';
     renderer.domElement.style.zIndex = '1';
     document.body.appendChild(renderer.domElement);
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x3a523e); // Daha aydınlık orman gökyüzü
-    scene.fog = new THREE.FogExp2(0x3a523e, 0.011);
-
-    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 180);
-
-    // Işıklar
     scene.add(new THREE.AmbientLight(0xffffff, 0.85));
     const dirLight = new THREE.DirectionalLight(0xfff5e0, 0.85);
     dirLight.position.set(40, 60, 30);
     scene.add(dirLight);
 
-    // Açık Dünya Zemini
     const ground = new THREE.Mesh(
         new THREE.PlaneGeometry(800, 800),
         new THREE.MeshLambertMaterial({ color: 0x36522e })
@@ -256,7 +203,6 @@ function startGame() {
     ground.rotation.x = -Math.PI / 2;
     scene.add(ground);
 
-    // === OYUNCU VE SİLAH ===
     const player = {
         x: 0, z: 0, y: 1.7,
         radius: 0.55,
@@ -306,7 +252,6 @@ function startGame() {
     muzzleFlash.visible = false;
     gunGroup.add(muzzleFlash);
 
-    // === ÇARPIŞMA & ÇEVRE ===
     const colliders = [];
     function addBoxCollider(x, z, w, d) {
         colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
@@ -353,4 +298,340 @@ function startGame() {
 
     function createWreckedCar(x, z) {
         const g = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 4.2), new THREE.MeshLambertMaterial({ color: Math.random
+        const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 4.2), new THREE.MeshLambertMaterial({ color: Math.random() > 0.5 ? 0x7c4032 : 0x3b4d59 }));
+        body.position.y = 0.6;
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.7, 2.2), new THREE.MeshLambertMaterial({ color: 0x484848 }));
+        roof.position.set(0, 1.35, -0.2);
+        g.add(body, roof);
+        g.position.set(x, 0, z);
+        g.rotation.y = Math.random() * Math.PI * 2;
+        scene.add(g);
+        addBoxCollider(x, z, 2.4, 2.4);
+    }
+
+    createRuin(0, -24);
+    createWreckedCar(-6, -13);
+    createWreckedCar(7, -16);
+    createTree(-11, -10);
+    createTree(10, -11);
+
+    for (let i = 0; i < 200; i++) {
+        const x = (Math.random() - 0.5) * 420;
+        const z = (Math.random() - 0.5) * 420;
+        if (Math.hypot(x, z) > 16) createTree(x, z);
+    }
+    for (let i = 0; i < 34; i++) {
+        const x = (Math.random() - 0.5) * 340;
+        const z = (Math.random() - 0.5) * 340;
+        if (Math.hypot(x, z) > 22) createRuin(x, z);
+    }
+    for (let i = 0; i < 40; i++) {
+        const x = (Math.random() - 0.5) * 320;
+        const z = (Math.random() - 0.5) * 320;
+        if (Math.hypot(x, z) > 18) createWreckedCar(x, z);
+    }
+
+    const pickups = [];
+    function spawnPickup(x, z, type) {
+        const color = type === 'med' ? 0xe53935 : 0xfbc02d;
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.45, 0.65), new THREE.MeshLambertMaterial({ color }));
+        mesh.position.set(x, 0.35, z);
+        scene.add(mesh);
+        pickups.push({ mesh, x, z, type });
+    }
+    spawnPickup(-2, -9, 'ammo');
+    spawnPickup(3, -10, 'med');
+    for (let i = 0; i < 28; i++) {
+        spawnPickup((Math.random() - 0.5) * 280, (Math.random() - 0.5) * 280, i % 2 === 0 ? 'med' : 'ammo');
+    }
+
+    const zombies = [];
+    function createZombieMesh() {
+        const g = new THREE.Group();
+        const skin = new THREE.MeshLambertMaterial({ color: 0x678a5b });
+        const clothes = new THREE.MeshLambertMaterial({ color: 0x3d3b38 });
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.1, 0.4), clothes);
+        body.position.y = 1.25;
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), skin);
+        head.position.y = 2.05;
+        const lArm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.8, 0.22), skin);
+        lArm.position.set(-0.48, 1.45, 0.3);
+        lArm.rotation.x = Math.PI / 2.2;
+        const rArm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.8, 0.22), skin);
+        rArm.position.set(0.48, 1.45, 0.3);
+        rArm.rotation.x = Math.PI / 2.2;
+
+        g.add(body, head, lArm, rArm);
+        return g;
+    }
+
+    function spawnZombieAt(x, z) {
+        const mesh = createZombieMesh();
+        mesh.position.set(x, 0, z);
+        scene.add(mesh);
+        zombies.push({
+            mesh, x, z,
+            hp: 100,
+            state: 'wander',
+            wanderAng: Math.random() * Math.PI * 2,
+            wanderTimer: 0,
+            attackCd: 0
+        });
+    }
+
+    function spawnZombieNearPlayer() {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 26 + Math.random() * 40;
+        spawnZombieAt(player.x + Math.cos(ang) * dist, player.z + Math.sin(ang) * dist);
+    }
+
+    spawnZombieAt(-3, -18);
+    spawnZombieAt(5, -20);
+    for (let i = 0; i < 14; i++) spawnZombieNearPlayer();
+
+    const animals = [];
+    function createAnimal(x, z) {
+        const g = new THREE.Group();
+        const fur = new THREE.MeshLambertMaterial({ color: 0x9c663a });
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.65, 1.3), fur);
+        body.position.y = 1.0;
+        const neck = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.55, 0.3), fur);
+        neck.position.set(0, 1.45, 0.5);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.45), fur);
+        head.position.set(0, 1.75, 0.65);
+        g.add(body, neck, head);
+        g.position.set(x, 0, z);
+        scene.add(g);
+        animals.push({ mesh: g, x, z, ang: Math.random() * Math.PI * 2, timer: 0 });
+    }
+    createAnimal(6, -12);
+    for (let i = 0; i < 12; i++) createAnimal((Math.random() - 0.5) * 240, (Math.random() - 0.5) * 240);
+
+    const raycaster = new THREE.Raycaster();
+    function shoot() {
+        const now = Date.now();
+        const w = player.ammo[player.weapon];
+        if (now - player.lastShot < w.rate || w.mag <= 0) return;
+
+        w.mag--;
+        player.lastShot = now;
+        playGunSound(player.weapon);
+        updateHUD();
+
+        muzzleFlash.visible = true;
+        gunGroup.position.z = w.recoil;
+        setTimeout(() => { muzzleFlash.visible = false; }, 50);
+
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        const zMeshes = zombies.map(z => z.mesh);
+        const hits = raycaster.intersectObjects(zMeshes, true);
+
+        if (hits.length > 0 && hits[0].distance < 85) {
+            const hitObj = hits[0].object.parent;
+            const zIndex = zombies.findIndex(z => z.mesh === hitObj);
+            if (zIndex !== -1) {
+                const z = zombies[zIndex];
+                z.hp -= w.dmg;
+                z.state = 'chase';
+                const push = resolveCollision(z.x - Math.sin(player.yaw) * 0.4, z.z - Math.cos(player.yaw) * 0.4, 0.5);
+                z.x = push.x;
+                z.z = push.z;
+
+                if (z.hp <= 0) {
+                    scene.remove(z.mesh);
+                    zombies.splice(zIndex, 1);
+                    setTimeout(spawnZombieNearPlayer, 2500);
+                }
+            }
+        }
+
+        for (let z of zombies) {
+            if (Math.hypot(z.x - player.x, z.z - player.z) < 42) z.state = 'chase';
+        }
+    }
+
+    function reload() {
+        const w = player.ammo[player.weapon];
+        const need = w.maxMag - w.mag;
+        if (need > 0 && w.res > 0) {
+            const take = Math.min(need, w.res);
+            w.mag += take;
+            w.res -= take;
+            updateHUD();
+        }
+    }
+
+    function switchWeapon() {
+        player.weapon = player.weapon === 'ak' ? 'pistol' : 'ak';
+        akModel.visible = player.weapon === 'ak';
+        pistolModel.visible = player.weapon === 'pistol';
+        muzzleFlash.position.z = player.weapon === 'ak' ? -1.05 : -0.75;
+        updateHUD();
+    }
+
+    function updateHUD() {
+        document.getElementById('hp').innerText = Math.max(0, player.hp);
+        document.getElementById('wName').innerText = player.weapon === 'ak' ? 'AK-47' : 'Tabanca';
+        const w = player.ammo[player.weapon];
+        document.getElementById('ammo').innerText = `${w.mag}/${w.res}`;
+        document.getElementById('zCount').innerText = zombies.length;
+    }
+    updateHUD();
+
+    let joyX = 0, joyY = 0;
+    const joyZone = document.getElementById('joystick-zone');
+    const joyKnob = document.getElementById('joystick-knob');
+
+    joyZone.addEventListener('touchmove', e => {
+        e.preventDefault();
+        const rect = joyZone.getBoundingClientRect();
+        const t = e.touches[0];
+        let dx = t.clientX - (rect.left + rect.width / 2);
+        let dy = t.clientY - (rect.top + rect.height / 2);
+        const dist = Math.min(40, Math.hypot(dx, dy));
+        const ang = Math.atan2(dy, dx);
+        dx = Math.cos(ang) * dist;
+        dy = Math.sin(ang) * dist;
+        joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+        joyX = dx / 40;
+        joyY = dy / 40;
+    }, { passive: false });
+
+    joyZone.addEventListener('touchend', () => {
+        joyKnob.style.transform = `translate(0px, 0px)`;
+        joyX = 0; joyY = 0;
+    });
+
+    let lastTouchX = 0, lastTouchY = 0;
+    const lookZone = document.getElementById('look-zone');
+    lookZone.addEventListener('touchstart', e => {
+        lastTouchX = e.touches[0].clientX;
+        lastTouchY = e.touches[0].clientY;
+    });
+    lookZone.addEventListener('touchmove', e => {
+        const t = e.touches[0];
+        const dx = t.clientX - lastTouchX;
+        const dy = t.clientY - lastTouchY;
+        lastTouchX = t.clientX;
+        lastTouchY = t.clientY;
+        player.yaw -= dx * 0.006;
+        player.pitch = Math.max(-1.0, Math.min(1.0, player.pitch - dy * 0.006));
+    });
+
+    let firing = false;
+    document.getElementById('btn-fire').addEventListener('touchstart', e => { e.preventDefault(); firing = true; });
+    document.getElementById('btn-fire').addEventListener('touchend', () => firing = false);
+    document.getElementById('btn-reload').addEventListener('touchstart', e => { e.preventDefault(); reload(); });
+    document.getElementById('btn-weapon').addEventListener('touchstart', e => { e.preventDefault(); switchWeapon(); });
+    document.getElementById('btn-sprint').addEventListener('touchstart', e => {
+        e.preventDefault();
+        player.sprint = !player.sprint;
+        e.target.style.background = player.sprint ? 'rgba(76,175,80,0.75)' : 'rgba(0,0,0,0.45)';
+    });
+
+    function animate() {
+        requestAnimationFrame(animate);
+
+        const spd = player.sprint ? player.speed * 1.65 : player.speed;
+        if (Math.abs(joyX) > 0.05 || Math.abs(joyY) > 0.05) {
+            const forward = -joyY;
+            const right = joyX;
+            const nextX = player.x + (Math.sin(player.yaw) * -forward + Math.cos(player.yaw) * right) * spd;
+            const nextZ = player.z + (Math.cos(player.yaw) * -forward - Math.sin(player.yaw) * right) * spd;
+            const col = resolveCollision(nextX, nextZ, player.radius);
+            player.x = col.x;
+            player.z = col.z;
+        }
+
+        camera.position.set(player.x, player.y, player.z);
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = player.yaw;
+        camera.rotation.x = player.pitch;
+
+        gunGroup.position.z += (0 - gunGroup.position.z) * 0.2;
+        if (firing) shoot();
+
+        for (let i = pickups.length - 1; i >= 0; i--) {
+            const p = pickups[i];
+            p.mesh.rotation.y += 0.03;
+            if (Math.hypot(player.x - p.x, player.z - p.z) < 1.8) {
+                if (p.type === 'med') {
+                    player.hp = Math.min(100, player.hp + 25);
+                    showMessage("+25 Can alındı");
+                } else {
+                    player.ammo.ak.res += 30;
+                    player.ammo.pistol.res += 12;
+                    showMessage("Mermi alındı");
+                }
+                scene.remove(p.mesh);
+                pickups.splice(i, 1);
+                updateHUD();
+            }
+        }
+
+        for (let z of zombies) {
+            const dx = player.x - z.x;
+            const dz = player.z - z.z;
+            const dist = Math.hypot(dx, dz);
+
+            if (dist < 11) z.state = 'chase';
+
+            if (z.state === 'chase') {
+                const ang = Math.atan2(dx, dz);
+                const col = resolveCollision(z.x + Math.sin(ang) * 0.08, z.z + Math.cos(ang) * 0.08, 0.5);
+                z.x = col.x;
+                z.z = col.z;
+                z.mesh.rotation.y = ang;
+
+                if (dist < 1.8 && z.attackCd <= 0) {
+                    player.hp -= 12;
+                    z.attackCd = 55;
+                    updateHUD();
+                    const df = document.getElementById('damage-flash');
+                    df.style.opacity = 1;
+                    setTimeout(() => df.style.opacity = 0, 150);
+                }
+            } else {
+                z.wanderTimer--;
+                if (z.wanderTimer <= 0) {
+                    z.wanderAng = Math.random() * Math.PI * 2;
+                    z.wanderTimer = 120 + Math.random() * 150;
+                }
+                const col = resolveCollision(z.x + Math.sin(z.wanderAng) * 0.025, z.z + Math.cos(z.wanderAng) * 0.025, 0.5);
+                z.x = col.x;
+                z.z = col.z;
+                z.mesh.rotation.y = z.wanderAng;
+            }
+            if (z.attackCd > 0) z.attackCd--;
+            z.mesh.position.set(z.x, 0, z.z);
+        }
+
+        for (let a of animals) {
+            a.timer--;
+            if (a.timer <= 0) {
+                a.ang = Math.random() * Math.PI * 2;
+                a.timer = 150 + Math.random() * 200;
+            }
+            const col = resolveCollision(a.x + Math.sin(a.ang) * 0.035, a.z + Math.cos(a.ang) * 0.035, 0.5);
+            a.x = col.x;
+            a.z = col.z;
+            a.mesh.position.set(a.x, 0, a.z);
+            a.mesh.rotation.y = a.ang;
+        }
+
+        renderer.render(scene, camera);
+    }
+
+    animate();
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+});
+</script>
+</body>
+</html>
+

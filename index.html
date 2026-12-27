@@ -14,6 +14,21 @@
             user-select: none;
             -webkit-user-select: none;
         }
+        #error-box {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(180, 0, 0, 0.9);
+            color: #fff;
+            padding: 18px 24px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 99;
+            max-width: 85%;
+            font-size: 14px;
+        }
         #hud {
             position: absolute;
             top: 10px;
@@ -66,8 +81,8 @@
             width: 120px;
             height: 120px;
             border-radius: 50%;
-            background: rgba(255, 255, 255, 0.12);
-            border: 2px solid rgba(255, 255, 255, 0.3);
+            background: rgba(255, 255, 255, 0.14);
+            border: 2px solid rgba(255, 255, 255, 0.35);
             z-index: 10;
         }
         #joystick-knob {
@@ -77,7 +92,7 @@
             width: 50px;
             height: 50px;
             border-radius: 50%;
-            background: rgba(76, 175, 80, 0.7);
+            background: rgba(76, 175, 80, 0.8);
             pointer-events: none;
         }
         #look-zone {
@@ -101,7 +116,7 @@
             z-index: 10;
             background: rgba(0, 0, 0, 0.45);
         }
-        #btn-fire { bottom: 35px; right: 30px; width: 85px; height: 85px; background: rgba(211, 47, 47, 0.65); }
+        #btn-fire { bottom: 35px; right: 30px; width: 85px; height: 85px; background: rgba(211, 47, 47, 0.7); }
         #btn-reload { bottom: 135px; right: 35px; width: 55px; height: 55px; }
         #btn-weapon { bottom: 45px; right: 130px; width: 60px; height: 60px; font-size: 11px; }
         #btn-sprint { bottom: 120px; right: 120px; width: 55px; height: 55px; font-size: 11px; }
@@ -115,9 +130,10 @@
             z-index: 6;
         }
     </style>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
 <body>
+
+<div id="error-box"></div>
 
 <div id="hud">
     <div><b>Can:</b> <span id="hp">100</span> | <b>Silah:</b> <span id="wName">AK-47</span></div>
@@ -139,23 +155,202 @@
 <div class="action-btn" id="btn-sprint">KOŞ</div>
 
 <script>
-// === WEB AUDIO SİLAH SESLERİ (Harici ses dosyası gerektirmez) ===
-let audioCtx = null;
-function playGunSound(type) {
-    if (!audioCtx) {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (Ctx) audioCtx = new Ctx();
+// Hata gösterme fonksiyonu
+function showError(text) {
+    const box = document.getElementById('error-box');
+    box.style.display = 'block';
+    box.innerHTML = '<b>3D Motoru Yüklenemedi</b><br><br>' + text;
+}
+
+// Three.js'i güvenli yükle (Birincil ve Yedek CDN)
+function loadScript(url, onSuccess, onError) {
+    const s = document.createElement('script');
+    s.src = url;
+    s.onload = onSuccess;
+    s.onerror = onError;
+    document.head.appendChild(s);
+}
+
+loadScript(
+    'https://unpkg.com/three@0.128.0/build/three.min.js',
+    startGame,
+    () => loadScript(
+        'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
+        startGame,
+        () => showError('Three.js kütüphanesi indirilemedi. İnternet bağlantını veya tarayıcı ayarlarını kontrol et.')
+    )
+);
+
+function startGame() {
+    if (typeof THREE === 'undefined') {
+        showError('THREE nesnesi bulunamadı.');
+        return;
     }
-    if (!audioCtx) return;
 
-    const now = audioCtx.currentTime;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
+    // === WEB AUDIO SİLAH SESLERİ ===
+    let audioCtx = null;
+    function playGunSound(type) {
+        try {
+            if (!audioCtx) {
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                if (Ctx) audioCtx = new Ctx();
+            }
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type === 'ak' ? 'sawtooth' : 'square';
+            osc.frequency.setValueAtTime(type === 'ak' ? 160 : 240, now);
+            osc.frequency.exponentialRampToValueAtTime(38, now + (type === 'ak' ? 0.12 : 0.09));
+            gain.gain.setValueAtTime(0.18, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + (type === 'ak' ? 0.12 : 0.09));
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.13);
+        } catch (e) {}
+    }
 
-    osc.type = type === 'ak' ? 'sawtooth' : 'square';
-    const startFreq = type === 'ak' ? 160 : 240;
-    osc.frequency.setValueAtTime(startFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(38, now + (type === 'ak' ? 0.12 : 0.09));
+    function showMessage(text) {
+        const el = document.getElementById('msg');
+        el.innerText = text;
+        el.style.opacity = 1;
+        clearTimeout(el._t);
+        el._t = setTimeout(() => { el.style.opacity = 0; }, 1400);
+    }
 
-    gain.gain.setValueAtTime(0.18, now);
-    gain.gain.exponentialRampToValue
+    // === RENDERER & SAHNE ===
+    let renderer;
+    try {
+        renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+    } catch (e) {
+        showError('Tarayıcın WebGL (3D) desteklemiyor veya kapalı.');
+        return;
+    }
+
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.domElement.style.position = 'fixed';
+    renderer.domElement.style.top = '0';
+    renderer.domElement.style.left = '0';
+    renderer.domElement.style.zIndex = '1';
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x3a523e); // Daha aydınlık orman gökyüzü
+    scene.fog = new THREE.FogExp2(0x3a523e, 0.011);
+
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 180);
+
+    // Işıklar
+    scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+    const dirLight = new THREE.DirectionalLight(0xfff5e0, 0.85);
+    dirLight.position.set(40, 60, 30);
+    scene.add(dirLight);
+
+    // Açık Dünya Zemini
+    const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(800, 800),
+        new THREE.MeshLambertMaterial({ color: 0x36522e })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    // === OYUNCU VE SİLAH ===
+    const player = {
+        x: 0, z: 0, y: 1.7,
+        radius: 0.55,
+        yaw: 0, pitch: 0,
+        hp: 100,
+        speed: 0.16,
+        sprint: false,
+        weapon: 'ak',
+        ammo: {
+            ak: { mag: 30, maxMag: 30, res: 120, dmg: 35, rate: 120, recoil: 0.08 },
+            pistol: { mag: 12, maxMag: 12, res: 60, dmg: 45, rate: 320, recoil: 0.05 }
+        },
+        lastShot: 0
+    };
+
+    const gunGroup = new THREE.Group();
+    camera.add(gunGroup);
+    scene.add(camera);
+
+    const akModel = new THREE.Group();
+    const akBody = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.75), new THREE.MeshLambertMaterial({ color: 0x2b2b2b }));
+    const akWood = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.35), new THREE.MeshLambertMaterial({ color: 0x7c4f2b }));
+    akWood.position.set(0, -0.02, 0.18);
+    const akMag = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.25, 0.1), new THREE.MeshLambertMaterial({ color: 0x1a1a1a }));
+    akMag.position.set(0, -0.15, -0.1);
+    akMag.rotation.x = 0.25;
+    akModel.add(akBody, akWood, akMag);
+    akModel.position.set(0.28, -0.25, -0.55);
+    gunGroup.add(akModel);
+
+    const pistolModel = new THREE.Group();
+    const pBody = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, 0.35), new THREE.MeshLambertMaterial({ color: 0x333333 }));
+    const pGrip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.09), new THREE.MeshLambertMaterial({ color: 0x1f1f1f }));
+    pGrip.position.set(0, -0.1, 0.1);
+    pGrip.rotation.x = 0.2;
+    pistolModel.add(pBody, pGrip);
+    pistolModel.position.set(0.26, -0.24, -0.45);
+    pistolModel.visible = false;
+    gunGroup.add(pistolModel);
+
+    const muzzleFlash = new THREE.Mesh(
+        new THREE.ConeGeometry(0.09, 0.25, 6),
+        new THREE.MeshBasicMaterial({ color: 0xffd54f })
+    );
+    muzzleFlash.rotation.x = -Math.PI / 2;
+    muzzleFlash.position.set(0.28, -0.2, -1.05);
+    muzzleFlash.visible = false;
+    gunGroup.add(muzzleFlash);
+
+    // === ÇARPIŞMA & ÇEVRE ===
+    const colliders = [];
+    function addBoxCollider(x, z, w, d) {
+        colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+    }
+    function resolveCollision(x, z, r) {
+        let nx = x, nz = z;
+        for (let c of colliders) {
+            const closestX = Math.max(c.minX, Math.min(nx, c.maxX));
+            const closestZ = Math.max(c.minZ, Math.min(nz, c.maxZ));
+            const dx = nx - closestX;
+            const dz = nz - closestZ;
+            const distSq = dx * dx + dz * dz;
+            if (distSq < r * r) {
+                const dist = Math.sqrt(distSq) || 0.001;
+                const overlap = r - dist;
+                nx += (dx / dist) * overlap;
+                nz += (dz / dist) * overlap;
+            }
+        }
+        return { x: nx, z: nz };
+    }
+
+    function createTree(x, z) {
+        const g = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 4.2, 6), new THREE.MeshLambertMaterial({ color: 0x4a3525 }));
+        trunk.position.y = 2.1;
+        const leaves = new THREE.Mesh(new THREE.ConeGeometry(2.5, 5.8, 6), new THREE.MeshLambertMaterial({ color: 0x1b471b }));
+        leaves.position.y = 5.6;
+        g.add(trunk, leaves);
+        g.position.set(x, 0, z);
+        scene.add(g);
+        addBoxCollider(x, z, 0.8, 0.8);
+    }
+
+    function createRuin(x, z) {
+        const w = 6 + Math.random() * 8;
+        const h = 4 + Math.random() * 7;
+        const d = 6 + Math.random() * 8;
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: 0x62625c }));
+        wall.position.set(x, h / 2, z);
+        scene.add(wall);
+        addBoxCollider(x, z, w, d);
+    }
+
+    function createWreckedCar(x, z) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 4.2), new THREE.MeshLambertMaterial({ color: Math.random
